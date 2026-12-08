@@ -95,7 +95,7 @@ def check_stream(s):
         return True, web, "ok"
     except HTTPError as e:
         return False, False, f"http {e.code}"
-    except (URLError, TimeoutError, OSError, ValueError) as e:
+    except Exception as e:  # timeouts, broken connections, bad chunked replies...
         return False, False, type(e).__name__
 
 
