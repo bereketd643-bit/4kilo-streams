@@ -1,0 +1,44 @@
+name: Check channels
+
+on:
+  schedule:
+    - cron: '17 3,15 * * *'
+  push:
+    branches: [main]
+    paths: ['scripts/**', 'logos-extra.json', '.github/workflows/channels.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: check-channels
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Test every stream and build channels.json
+        run: python scripts/check_channels.py
+
+      - name: Save channels.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add channels.json
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "Update checked channels"
+          git pull --rebase origin main
+          git push
+          gh api -X POST "repos/${{ github.repository }}/pages/builds" || true
+        env:
+          GH_TOKEN: ${{ github.token }}

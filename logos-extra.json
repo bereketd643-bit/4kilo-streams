@@ -1,0 +1,4 @@
+{
+  "_note": "Extra logos for channels that iptv-org has no logo for. Key = iptv-org channel id, value = image URL.",
+  "_example": "https://example.com/logo.png"
+}
