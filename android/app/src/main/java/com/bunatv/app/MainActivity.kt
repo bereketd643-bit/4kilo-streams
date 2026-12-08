@@ -123,6 +123,23 @@ class MainActivity : Activity() {
             }
         }
 
+        /** Same as play(), with backup links (one per line) tried in order. */
+        @JavascriptInterface
+        fun playList(urls: String, name: String, userAgent: String, referrer: String) {
+            val list = ArrayList(urls.split("\n").map { it.trim() }.filter { it.isNotEmpty() })
+            if (list.isEmpty()) return
+            runOnUiThread {
+                startActivity(
+                    Intent(this@MainActivity, PlayerActivity::class.java)
+                        .putExtra(PlayerActivity.EXTRA_URL, list[0])
+                        .putStringArrayListExtra(PlayerActivity.EXTRA_URLS, list)
+                        .putExtra(PlayerActivity.EXTRA_NAME, name)
+                        .putExtra(PlayerActivity.EXTRA_UA, userAgent)
+                        .putExtra(PlayerActivity.EXTRA_REF, referrer)
+                )
+            }
+        }
+
         @JavascriptInterface
         fun isTv(): Boolean {
             val ui = getSystemService(UI_MODE_SERVICE) as UiModeManager

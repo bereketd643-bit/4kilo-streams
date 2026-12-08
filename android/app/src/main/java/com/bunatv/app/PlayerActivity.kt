@@ -22,12 +22,15 @@ import androidx.media3.ui.PlayerView
 class PlayerActivity : Activity() {
     companion object {
         const val EXTRA_URL = "url"
+        const val EXTRA_URLS = "urls"
         const val EXTRA_NAME = "name"
         const val EXTRA_UA = "ua"
         const val EXTRA_REF = "ref"
     }
 
     private var player: ExoPlayer? = null
+    private var urls: List<String> = emptyList()
+    private var index = 0
     private lateinit var playerView: PlayerView
     private val handler = Handler(Looper.getMainLooper())
 
@@ -48,7 +51,9 @@ class PlayerActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        val url = intent.getStringExtra(EXTRA_URL) ?: return finish()
+        urls = intent.getStringArrayListExtra(EXTRA_URLS) ?: listOfNotNull(intent.getStringExtra(EXTRA_URL))
+        if (urls.isEmpty()) return finish()
+        index = index.coerceAtMost(urls.size - 1)
         val ua = intent.getStringExtra(EXTRA_UA).orEmpty()
         val ref = intent.getStringExtra(EXTRA_REF).orEmpty()
         val http = DefaultHttpDataSource.Factory()
@@ -60,31 +65,40 @@ class PlayerActivity : Activity() {
             http.setDefaultRequestProperties(mapOf("Referer" to ref))
         }
 
-        val item = MediaItem.Builder().setUri(url).apply {
-            if (url.contains(".m3u8", ignoreCase = true) || url.contains(".m3u", ignoreCase = true)) {
-                setMimeType(MimeTypes.APPLICATION_M3U8)
-            }
-        }.build()
-
         player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(http))
             .build().also { p ->
                 playerView.player = p
                 p.addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
-                        Toast.makeText(
-                            this@PlayerActivity,
-                            "This channel is not available right now. Try another one.",
-                            Toast.LENGTH_LONG
-                        ).show()
-                        finish()
+                        // Switch to the next working link, if there is one
+                        if (index + 1 < urls.size) {
+                            index++
+                            Toast.makeText(this@PlayerActivity, "Trying a backup link…", Toast.LENGTH_SHORT).show()
+                            p.setMediaItem(mediaItem(urls[index]))
+                            p.prepare()
+                            p.playWhenReady = true
+                        } else {
+                            Toast.makeText(
+                                this@PlayerActivity,
+                                "This channel is not available right now. Try another one.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            finish()
+                        }
                     }
                 })
-                p.setMediaItem(item)
+                p.setMediaItem(mediaItem(urls[index]))
                 p.prepare()
                 p.playWhenReady = true
             }
     }
+
+    private fun mediaItem(url: String): MediaItem = MediaItem.Builder().setUri(url).apply {
+        if (url.contains(".m3u8", ignoreCase = true) || url.contains(".m3u", ignoreCase = true)) {
+            setMimeType(MimeTypes.APPLICATION_M3U8)
+        }
+    }.build()
 
     /** TV remote: OK and arrow keys show the player controls. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

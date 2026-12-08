@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Build channels.json for 4kilo Streams.
 
-Takes channels from the free iptv-org database, keeps Ethiopian channels (made
-in Ethiopia or broadcasting in an Ethiopian language), news, sports and
-entertainment channels, tests every stream, and keeps only the ones that
-answer with a real, playable HLS playlist. Each channel gets a logo from
-iptv-org's logo list, then logos-extra.json, then the channel website's icon.
+Combines several free, public sources:
+  - the iptv-org database (streams.json) and its Ethiopian country/language playlists
+  - the Free-TV playlist (only mainstream channels that are free to watch)
+  - extra-streams.m3u in this repo (your own links)
+Then it tests every stream: the playlist must load, a variant must list video
+segments, and the first segment must download. Geo-blocked, YouTube and Twitch
+links are skipped. Each channel keeps up to 3 working links so the player can
+switch to a backup when one fails.
 """
 import json
 import os
@@ -13,58 +16,126 @@ import re
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
-from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlparse
 from urllib.request import Request, urlopen
 
 API = os.environ.get("IPTV_API", "https://iptv-org.github.io/api/")
+PLAYLISTS = os.environ.get("IPTV_PLAYLISTS", "https://iptv-org.github.io/iptv/")
+FREE_TV = os.environ.get("FREE_TV", "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8")
 OUT = os.environ.get("OUT", "channels.json")
 EXTRA_LOGOS = os.environ.get("EXTRA_LOGOS", "logos-extra.json")
 EXTRA_STREAMS = os.environ.get("EXTRA_STREAMS", "extra-streams.m3u")
-PLAYLISTS = os.environ.get("IPTV_PLAYLISTS", "https://iptv-org.github.io/iptv/")
-# More Ethiopian sources: iptv-org's country and language playlists catch streams
-# that are not linked to a channel in the database
-ET_PLAYLISTS = ["countries/et.m3u", "languages/amh.m3u", "languages/orm.m3u", "languages/gaz.m3u",
-                "languages/tir.m3u", "languages/som.m3u", "languages/aar.m3u", "languages/sid.m3u"]
 TIMEOUT = float(os.environ.get("TIMEOUT", "12"))
-WORKERS = int(os.environ.get("WORKERS", "64"))
+WORKERS = int(os.environ.get("WORKERS", "96"))
+MAX_LINKS = 3
 DEFAULT_UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36"
-ET_FIRST = ["ebc", "fana", "walta", "addis", "ebs", "oromia", "obn", "amhara", "tigrai", "dimtsi", "somali", "afar", "sidama", "southern"]
 
+ET_PLAYLISTS = ["countries/et.m3u", "languages/amh.m3u", "languages/tir.m3u", "languages/som.m3u"]
 # Ethiopian languages (ISO 639-3): Amharic, Oromo, Tigrinya, Somali, Afar, Sidamo, Wolaytta, Gurage, Hadiyya
 ETH_LANGS = {"amh", "orm", "gaz", "hae", "tir", "som", "aar", "sid", "wal", "sgw", "hdy"}
+
+
+def has(cat):
+    return lambda c: cat in (c.get("categories") or [])
+
+
 CATS = {
     "et": {"label": "Ethiopia", "match": lambda c: c.get("country") == "ET" or bool(c.get("_langs", set()) & ETH_LANGS)},
-    "news": {"label": "News", "match": lambda c: "news" in (c.get("categories") or [])},
-    "sports": {"label": "Sports", "match": lambda c: "sports" in (c.get("categories") or [])},
-    "ent": {"label": "Entertainment", "match": lambda c: "entertainment" in (c.get("categories") or [])},
+    "news": {"label": "News", "match": has("news")},
+    "sports": {"label": "Sports", "match": has("sports")},
+    "ent": {"label": "Entertainment", "match": lambda c: bool({"entertainment", "series", "comedy"} & set(c.get("categories") or []))},
+    "movies": {"label": "Movies", "match": has("movies")},
+    "music": {"label": "Music", "match": has("music")},
+    "kids": {"label": "Kids", "match": lambda c: bool({"kids", "animation"} & set(c.get("categories") or []))},
+    "docs": {"label": "Documentary", "match": lambda c: bool({"documentary", "science", "outdoor"} & set(c.get("categories") or []))},
 }
-# Well-known channels go to the top of their tab
+# Used when a channel from another playlist isn't in the iptv-org database
+KEYWORDS = [("news", r"news|info|noticias|nachrichten|haber"), ("sports", r"sport|esport|fight|racing|golf|tennis|football|soccer"),
+            ("movies", r"movie|cinema|film|kino|cine"), ("music", r"music|hits|mtv|radio|vevo|trace"),
+            ("kids", r"kids|junior|cartoon|toon|baby|nick"), ("docs", r"docu|history|nature|wild|science|travel")]
+ET_FIRST = ["ebc", "fana", "walta", "addis", "ebs", "oromia", "obn", "amhara", "tigrai", "dimtsi", "somali", "afar", "sidama", "southern"]
 TOP = {
     "news": ["al jazeera", "dw ", "dw english", "france 24", "euronews", "africanews", "trt world", "cgtn",
              "nhk world", "sky news", "bbc", "cnn", "abc news", "bloomberg", "arise", "newsmax", "cbs news", "nbc news"],
     "sports": ["red bull", "fifa", "olympic", "nba", "wwe", "espn", "bein", "supersport", "fight", "motorvision",
                "trace sport", "sportitalia", "fuel tv", "stadium"],
     "ent": ["trace", "mtv", "afro", "nollywood", "comedy", "fashion", "vevo", "movie", "film"],
+    "music": ["trace", "mtv", "afro", "vevo", "hits"],
+    "kids": ["cartoon", "kids", "junior"],
+    "docs": ["nat geo", "discovery", "history", "docu"],
 }
 QUALITY_RANK = {"2160p": 6, "1440p": 5, "1080p": 4, "720p": 3, "576p": 2, "480p": 1}
+SKIP_URL = re.compile(r"youtube\.com|youtu\.be|twitch\.tv", re.I)
 
 
+# ---------- fetching ----------
 def get_json(name):
     with urlopen(Request(API + name, headers={"User-Agent": DEFAULT_UA}), timeout=60) as r:
         return json.load(r)
 
 
-def fetch(url, ua=None, ref=None, limit=262144):
+def get_text(url):
+    with urlopen(Request(url, headers={"User-Agent": DEFAULT_UA}), timeout=60) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+def fetch(url, ua=None, ref=None, limit=262144, rng=None):
     headers = {"User-Agent": ua or DEFAULT_UA, "Accept": "*/*"}
     if ref:
         headers["Referer"] = ref
         headers["Origin"] = "{0.scheme}://{0.netloc}".format(urlparse(ref))
+    if rng:
+        headers["Range"] = rng
     with urlopen(Request(url, headers=headers), timeout=TIMEOUT) as r:
-        body = r.read(limit).decode("utf-8", "replace")
+        body = r.read(limit)
         return r.status, r.headers, body, r.geturl()
 
 
+def first_uri(text, after):
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith(after):
+            for nxt in lines[i + 1:]:
+                if nxt.strip() and not nxt.startswith("#"):
+                    return nxt.strip()
+    return None
+
+
+def check_stream(s):
+    """Return (ok, web_playable). The playlist must load, a variant must list
+    segments, and the first video segment must download."""
+    url, ua, ref = s["url"], s.get("user_agent"), s.get("referrer")
+    try:
+        status, headers, body, final = fetch(url, ua, ref)
+        text = body.decode("utf-8", "replace")
+        if status >= 400:
+            return False, False
+        if "#EXTM3U" not in text:
+            return (headers.get("Content-Type") or "").lower().startswith("video/"), False
+        cors = headers.get("Access-Control-Allow-Origin") == "*"
+        if "#EXT-X-STREAM-INF" in text:
+            variant = first_uri(text, "#EXT-X-STREAM-INF")
+            if not variant:
+                return False, False
+            st, h, b, final = fetch(urljoin(final, variant), ua, ref)
+            text = b.decode("utf-8", "replace")
+            if st >= 400:
+                return False, False
+            cors = cors and h.get("Access-Control-Allow-Origin") == "*"
+        seg = first_uri(text, "#EXTINF")
+        if not seg:
+            return False, False
+        st, h, b, _ = fetch(urljoin(final, seg), ua, ref, limit=4096, rng="bytes=0-4095")
+        if st >= 400 or len(b) < 188:
+            return False, False
+        cors = cors and h.get("Access-Control-Allow-Origin") == "*"
+        web = cors and url.startswith("https://") and not ua and not ref
+        return True, web
+    except Exception:  # timeouts, broken connections, bad replies...
+        return False, False
+
+
+# ---------- playlists ----------
 def parse_m3u(text):
     """Return stream dicts from an M3U playlist, with name, logo and headers."""
     out, info, opts = [], None, {}
@@ -75,9 +146,11 @@ def parse_m3u(text):
             raw = line.rsplit(",", 1)[-1].strip()
             quality = (re.search(r"\((\d{3,4}p)\)", raw) or [None, ""])[1]
             labels = re.findall(r"\[([^\]]+)\]", raw)
-            name = re.sub(r"\s*\(.*?\)|\s*\[.*?\]", "", raw).strip()
+            if "Ⓖ" in raw:
+                labels.append("Geo-blocked")
+            name = re.sub(r"\s*\(.*?\)|\s*\[.*?\]|[ⓈⓉⓎⒼⒹⓂ]", "", raw).strip()
             info, opts = {"name": name, "logo": attrs.get("tvg-logo", ""), "tvg": attrs.get("tvg-id", ""),
-                          "quality": quality, "labels": labels}, {}
+                          "group": attrs.get("group-title", ""), "quality": quality, "labels": labels}, {}
         elif line.startswith("#EXTVLCOPT:"):
             k, _, v = line[11:].partition("=")
             opts[k.strip().lower()] = v.strip()
@@ -88,51 +161,11 @@ def parse_m3u(text):
     return out
 
 
-def get_text(url):
-    with urlopen(Request(url, headers={"User-Agent": DEFAULT_UA}), timeout=60) as r:
-        return r.read().decode("utf-8", "replace")
+def norm(name):
+    return re.sub(r"[^a-z0-9]", "", name.lower())
 
 
-def check_stream(s):
-    """Return (ok, web_playable, note). A stream passes when its playlist loads
-    and, for a master playlist, its first variant lists media segments."""
-    url = s["url"]
-    try:
-        status, headers, body, final = fetch(url, s.get("user_agent"), s.get("referrer"))
-        if status >= 400:
-            return False, False, f"http {status}"
-        ctype = (headers.get("Content-Type") or "").lower()
-        if "#EXTM3U" not in body:
-            if ctype.startswith("video/"):
-                return True, False, "direct video"
-            return False, False, "not a playlist"
-        cors = headers.get("Access-Control-Allow-Origin") in ("*",)
-        if "#EXT-X-STREAM-INF" in body:
-            lines = body.splitlines()
-            variant = None
-            for i, line in enumerate(lines):
-                if line.startswith("#EXT-X-STREAM-INF"):
-                    for nxt in lines[i + 1:]:
-                        if nxt.strip() and not nxt.startswith("#"):
-                            variant = urljoin(final, nxt.strip())
-                            break
-                    break
-            if not variant:
-                return False, False, "empty master playlist"
-            st2, h2, b2, _ = fetch(variant, s.get("user_agent"), s.get("referrer"))
-            if st2 >= 400 or "#EXTINF" not in b2:
-                return False, False, "variant has no segments"
-            cors = cors and h2.get("Access-Control-Allow-Origin") == "*"
-        elif "#EXTINF" not in body:
-            return False, False, "no segments"
-        web = cors and url.startswith("https://") and not s.get("user_agent") and not s.get("referrer")
-        return True, web, "ok"
-    except HTTPError as e:
-        return False, False, f"http {e.code}"
-    except Exception as e:  # timeouts, broken connections, bad chunked replies...
-        return False, False, type(e).__name__
-
-
+# ---------- logos and ranking ----------
 def pick_logo(channel_id, logos_by_channel, extra, website):
     if channel_id in extra:
         return extra[channel_id]
@@ -165,6 +198,10 @@ def rank_key(cat, name, quality):
 def main():
     t0 = time.time()
     channels = {c["id"]: c for c in get_json("channels.json")}
+    by_name = {}
+    for c in channels.values():
+        for n in [c["name"]] + (c.get("alt_names") or []):
+            by_name.setdefault(norm(n), c["id"])
     streams = get_json("streams.json")
     logos = get_json("logos.json")
     for fd in get_json("feeds.json"):
@@ -175,116 +212,133 @@ def main():
         blocked = {b["channel"] for b in get_json("blocklist.json")}
     except Exception:
         blocked = set()
-    extra = {}
+    extra_logos = {}
     if os.path.exists(EXTRA_LOGOS):
         with open(EXTRA_LOGOS, encoding="utf-8") as f:
-            extra = {k: v for k, v in json.load(f).items() if not k.startswith("_")}
-
+            extra_logos = {k: v for k, v in json.load(f).items() if not k.startswith("_")}
     logos_by_channel = {}
     for lg in logos:
         logos_by_channel.setdefault(lg.get("channel"), []).append(lg)
 
-    # Streams for channels we want
-    wanted = []
+    def bad_channel(cid):
+        ch = channels.get(cid)
+        return cid in blocked or (ch and (ch.get("is_nsfw") or ch.get("closed")))
+
+    # 1) iptv-org database streams
+    wanted, seen = [], set()
+
+    def add(s, ch, cats):
+        if s["url"] in seen or SKIP_URL.search(s["url"]) or any("geo" in l.lower() for l in s.get("labels") or []):
+            return
+        seen.add(s["url"])
+        wanted.append((s, ch, cats))
+
     for s in streams:
         cid = s.get("channel")
         ch = channels.get(cid)
-        if not ch or cid in blocked or ch.get("is_nsfw") or ch.get("closed"):
-            continue
-        if "youtube.com" in s["url"] or "youtu.be" in s["url"]:
+        if not ch or bad_channel(cid):
             continue
         cats = [k for k, v in CATS.items() if v["match"](ch)]
         if cats:
-            wanted.append((s, ch, cats))
-    # Extra Ethiopian streams from playlists (and extra-streams.m3u in this repo)
-    seen_urls = {w[0]["url"] for w in wanted}
-    extra_items = []
+            add(s, ch, cats)
+    n_db = len(wanted)
+
+    # 2) other playlists: Ethiopian ones always go to the Ethiopia tab
+    sources = []
     for name in ET_PLAYLISTS:
         try:
-            extra_items += parse_m3u(get_text(PLAYLISTS + name))
+            sources.append((True, parse_m3u(get_text(PLAYLISTS + name))))
         except Exception as e:
             print(f"Could not read {name}: {e}")
+    try:
+        sources.append((False, parse_m3u(get_text(FREE_TV))))
+    except Exception as e:
+        print(f"Could not read Free-TV: {e}")
     if os.path.exists(EXTRA_STREAMS):
         with open(EXTRA_STREAMS, encoding="utf-8") as f:
-            extra_items += parse_m3u(f.read())
-    added = 0
-    for it in extra_items:
-        url = it["url"]
-        if url in seen_urls or "youtube.com" in url or "youtu.be" in url:
-            continue
-        cid = it["tvg"].split("@")[0] if it["tvg"] else ""
-        base = channels.get(cid)
-        if base and (cid in blocked or base.get("is_nsfw") or base.get("closed")):
-            continue
-        ch = dict(base) if base else {"id": "x:" + it["name"].lower(), "name": it["name"], "country": "ET",
-                                     "categories": [], "website": None}
-        ch["_langs"] = set(base.get("_langs", set())) if base else set()
-        ch["_logo"] = it["logo"]
-        cats = sorted(set(["et"] + [k for k, v in CATS.items() if k != "et" and v["match"](ch)]))
-        s = {"url": url, "user_agent": it["user_agent"], "referrer": it["referrer"], "quality": it["quality"],
-             "labels": it["labels"], "feed": None, "title": it["name"]}
-        wanted.append((s, ch, cats))
-        seen_urls.add(url)
-        added += 1
-    print(f"Added {added} extra Ethiopian streams from playlists", flush=True)
+            sources.append((True, parse_m3u(f.read())))
 
-    print(f"Testing {len(wanted)} streams for {len({w[1]['id'] for w in wanted})} channels...", flush=True)
+    for ethiopian, items in sources:
+        for it in items:
+            cid = it["tvg"].split("@")[0] if it["tvg"] else ""
+            if cid not in channels:
+                cid = by_name.get(norm(it["name"]), "")
+            base = channels.get(cid)
+            if base and bad_channel(cid):
+                continue
+            ch = dict(base) if base else {"id": "x:" + norm(it["name"]), "name": it["name"],
+                                         "country": "ET" if ethiopian else "", "categories": [], "website": None}
+            ch["_langs"] = set(base.get("_langs", set())) if base else set()
+            ch["_logo"] = it["logo"]
+            cats = {k for k, v in CATS.items() if v["match"](ch)}
+            if not base:
+                for k, rx in KEYWORDS:
+                    if re.search(rx, it["name"], re.I):
+                        cats.add(k)
+            if ethiopian:
+                cats.add("et")
+            if not cats:
+                continue
+            add({"url": it["url"], "user_agent": it["user_agent"], "referrer": it["referrer"], "quality": it["quality"],
+                 "labels": it["labels"], "feed": None, "title": it["name"]}, ch, sorted(cats))
+    print(f"Streams to test: {len(wanted)} ({n_db} from the iptv-org database, {len(wanted) - n_db} from other playlists)", flush=True)
 
     with ThreadPoolExecutor(WORKERS) as ex:
         results = list(ex.map(lambda w: check_stream(w[0]), wanted))
 
-    # Best working stream per channel
-    best = {}
-    for (s, ch, cats), (ok, web, note) in zip(wanted, results):
-        if not ok:
-            continue
-        cur = best.get(ch["id"])
-        score = (web, QUALITY_RANK.get(s.get("quality") or "", 0))
-        if cur is None or score > cur[0]:
-            best[ch["id"]] = (score, s, ch, cats, web)
+    # Keep up to 3 working links per channel, best first
+    good = {}
+    for (s, ch, cats), (ok, web) in zip(wanted, results):
+        if ok:
+            g = good.setdefault(ch["id"], {"ch": ch, "cats": set(), "links": []})
+            g["cats"].update(cats)
+            g["links"].append(((web, QUALITY_RANK.get(s.get("quality") or "", 0)), s, web))
 
     out = {k: [] for k in CATS}
-    for cid, (_, s, ch, cats, web) in best.items():
-        name = ch["name"]
-        feed = s.get("feed")
-        title = s.get("title") or ""
-        if feed and title and title.lower() != name.lower() and name.lower() in title.lower():
-            name = re.sub(r"\s*\(.*?\)|\s*\[.*?\]", "", title).strip() or name
+    for cid, g in good.items():
+        ch = g["ch"]
+        links = sorted(g["links"], key=lambda x: x[0], reverse=True)[:MAX_LINKS]
+        _, s, web = links[0]
         item = {
-            "n": name,
-            "l": pick_logo(cid, logos_by_channel, extra, ch.get("website")) or ch.get("_logo", ""),
+            "n": ch["name"],
+            "l": pick_logo(cid, logos_by_channel, extra_logos, ch.get("website")) or ch.get("_logo", ""),
             "u": s["url"],
             "q": s.get("quality") or "",
-            "t": s.get("labels") or [],
+            "t": [l for l in (s.get("labels") or []) if "geo" not in l.lower()],
             "w": bool(web),
         }
-        langs = sorted(ch.get("_langs", set()) & ETH_LANGS)
+        backups = [x[1]["url"] for x in links[1:]]
+        if backups:
+            item["b"] = backups
+        langs = sorted({"orm" if x in ("gaz", "hae") else x for x in ch.get("_langs", set()) & ETH_LANGS})
         if langs:
-            item["lg"] = sorted({"orm" if x in ("gaz", "hae") else x for x in langs})
+            item["lg"] = langs
         if s.get("user_agent"):
             item["ua"] = s["user_agent"]
         if s.get("referrer"):
             item["ref"] = s["referrer"]
-        for c in cats:
+        for c in g["cats"]:
             out[c].append(item)
 
     for c in out:
         out[c].sort(key=lambda it: rank_key(c, it["n"], it["q"]))
 
+    if not good:
+        sys.exit("No working channels found; keeping the previous channels.json")
     data = {
         "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "tested": len(wanted),
-        "working": len(best),
+        "working": len(good),
         "categories": [{"k": k, "label": v["label"], "channels": out[k]} for k, v in CATS.items()],
     }
-    if not best:
-        sys.exit("No working channels found; keeping the previous channels.json")
     with open(OUT, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
     no_logo = sorted({it["n"] for c in out.values() for it in c if not it["l"]})
-    print(f"Working channels: {len(best)} of {len({w[1]['id'] for w in wanted})} "
-          f"({', '.join(f'{k}={len(v)}' for k, v in out.items())}) in {time.time() - t0:.0f}s")
+    with_backup = sum(1 for c in out.values() for it in c if it.get("b"))
+    print(f"Working channels: {len(good)} ({', '.join(f'{k}={len(v)}' for k, v in out.items())}); "
+          f"{with_backup} tab entries have backup links; {time.time() - t0:.0f}s")
     print(f"Channels without a logo ({len(no_logo)}): {', '.join(no_logo[:80])}")
+    print("Ethiopia:", ", ".join(it["n"] for it in out["et"]))
 
 
 if __name__ == "__main__":
