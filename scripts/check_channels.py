@@ -29,6 +29,7 @@ OUT = os.environ.get("OUT", "channels.json")
 EXTRA_LOGOS = os.environ.get("EXTRA_LOGOS", "logos-extra.json")
 EXTRA_STREAMS = os.environ.get("EXTRA_STREAMS", "extra-streams.m3u")
 SOURCES = os.environ.get("SOURCES", "sources.txt")
+SITE_STREAMS = os.environ.get("SITE_STREAMS", "site-streams.json")
 GH_TOKEN = os.environ.get("GITHUB_TOKEN", "")
 HISTORY_PATHS = ["streams/et.m3u", "channels/et.m3u"]
 HISTORY_PAGES = int(os.environ.get("HISTORY_PAGES", "3"))
@@ -119,6 +120,47 @@ def first_uri(text, after):
     return None
 
 
+def last_uri(text, after):
+    """The newest media segment: live playlists with replay (DVR) drop their oldest segments."""
+    found, lines = None, text.splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith(after):
+            for nxt in lines[i + 1:]:
+                if nxt.strip() and not nxt.startswith("#"):
+                    found = nxt.strip()
+                    break
+    return found
+
+
+def official_page_streams():
+    """Streams that stations publish on their own websites (site-streams.json).
+    The page is read on every run, so a new stream link is picked up automatically."""
+    out = []
+    if not os.path.exists(SITE_STREAMS):
+        return out
+    with open(SITE_STREAMS, encoding="utf-8") as f:
+        sites = json.load(f)
+    m3u8 = re.compile(r"https?:[^\"'\s<>]+?\.m3u8[^\"'\s<>]*")
+    for site in sites:
+        try:
+            html = get_text(site["page"]).replace("\\/", "/")
+        except Exception as e:
+            print(f"Could not read {site['page']}: {e}")
+            continue
+        urls = m3u8.findall(html)
+        # Players embedded from Rumble (used by Mereja TV)
+        for emb in re.findall(r"https://rumble\.com/embed/[\w]+/?", html):
+            try:
+                urls += m3u8.findall(get_text(emb).replace("\\/", "/"))
+            except Exception:
+                pass
+        for u in dict.fromkeys(urls):
+            out.append({"name": site["name"], "logo": site.get("logo", ""), "tvg": site.get("id", ""), "group": "",
+                        "quality": "", "labels": [], "url": u, "user_agent": None, "referrer": None})
+        print(f"{site['name']}: {len(set(urls))} stream links on its official page")
+    return out
+
+
 def check_stream(s):
     """Return (ok, web_playable). The playlist must load, a variant must list
     segments, and the first video segment must download."""
@@ -140,7 +182,7 @@ def check_stream(s):
             if st >= 400:
                 return False, False
             cors = cors and h.get("Access-Control-Allow-Origin") == "*"
-        seg = first_uri(text, "#EXTINF")
+        seg = last_uri(text, "#EXTINF")
         if not seg:
             return False, False
         st, h, b, _ = fetch(urljoin(final, seg), ua, ref, limit=4096, rng="bytes=0-4095")
@@ -322,6 +364,9 @@ def main():
     if os.path.exists(EXTRA_STREAMS):
         with open(EXTRA_STREAMS, encoding="utf-8") as f:
             sources.append((True, parse_m3u(f.read())))
+
+    # Streams published on the stations' own websites
+    sources.append((True, official_page_streams()))
 
     # Ethiopian links from iptv-org's history and from public forks of it
     forks, urls = read_sources()
