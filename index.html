@@ -157,6 +157,13 @@ header{display:flex;align-items:center;gap:12px;padding:12px max(4vw,14px);backg
 footer{padding:20px max(4vw,14px) 40px;color:var(--dim);font-size:13px;border-top:1px solid var(--line)}
 footer a{color:var(--dim)}
 footer .dev{display:block;color:var(--ink);font-weight:700;margin-bottom:6px}
+.tags .y{background:var(--red);color:#fff;font-weight:700}
+.screen iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
+/* Full-screen YouTube player inside the Android app */
+#ytov{position:fixed;inset:0;z-index:40;background:#000;display:flex;flex-direction:column}
+#ytov iframe{flex:1;width:100%;border:0}
+#ytov .bar2{display:flex;gap:10px;align-items:center;padding:10px 14px;background:#111}
+#ytov .bar2 b{flex:1;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* Inside the Android app the native player is used, so the web player is hidden */
 .app .stage{display:none}
@@ -177,6 +184,7 @@ footer .dev{display:block;color:var(--ink);font-weight:700;margin-bottom:6px}
   <div id="sentinel"></div>
   <div class="more"><button class="btn" id="more" hidden data-t="more">Show more channels</button></div>
 </main>
+<div id="ytov" hidden><div class="bar2"><b id="ytName"></b><button class="btn" id="ytOpen" data-t="ytOpen">Open in YouTube</button><button class="btn" id="ytClose" data-t="close">Close</button></div><iframe id="ytFrame" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
 <footer><span class="dev" data-t="dev">Developed by Bereket Daniel</span><span data-t="footer">Channels come from the free iptv-org database and are tested twice a day.</span> <span id="checked"></span> <span data-t="blocked">Some may be blocked in your country; if one doesn't play, try another.</span> <a href="https://github.com/iptv-org/iptv">iptv-org</a></footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.13/hls.min.js"></script>
@@ -184,7 +192,7 @@ footer .dev{display:block;color:var(--ink);font-weight:700;margin-bottom:6px}
 {
 // ---------- Languages ----------
 const I18N={
- en:{movies:'Movies',music:'Music',kids:'Kids',docs:'Documentary',backup:'Trying a backup link…',dev:'Developed by Bereket Daniel',search:'Search channels',fav:'Favourites',et:'Ethiopia',news:'News',sports:'Sports',ent:'Entertainment',all:'All',
+ en:{ytOpen:'Open in YouTube',close:'Close',ytLive:'Playing live on YouTube',movies:'Movies',music:'Music',kids:'Kids',docs:'Documentary',backup:'Trying a backup link…',dev:'Developed by Bereket Daniel',search:'Search channels',fav:'Favourites',et:'Ethiopia',news:'News',sports:'Sports',ent:'Entertainment',all:'All',
   pick:'Pick a channel',pickSub:'Ethiopian, news, sports and entertainment channels, live.',nothing:'Nothing playing',choose:'Choose a channel below.',
   live:'LIVE',favBtn:'☆ Favourite',saved:'★ Saved',retry:'Retry',loading:'Loading channels…',
   loadErr:'Could not load channels. Check your internet connection and try again.',noFav:'No favourites yet. Tap ☆ on any channel to save it here.',
@@ -193,7 +201,7 @@ const I18N={
   appOnlyMsg:'This channel only plays in the 4kilo Streams Android app.',more:'Show more channels',
   footer:'Channels come from the free iptv-org database and are tested twice a day.',checked:'{n} working channels, checked {d}.',
   blocked:"Some may be blocked in your country; if one doesn't play, try another."},
- am:{movies:'ፊልም',music:'ሙዚቃ',kids:'ልጆች',docs:'ዘጋቢ ፊልም',backup:'ተጠባባቂ ሊንክ በመሞከር ላይ…',dev:'በበረከት ዳንኤል የተሰራ',search:'ቻናሎችን ይፈልጉ',fav:'ተወዳጆች',et:'ኢትዮጵያ',news:'ዜና',sports:'ስፖርት',ent:'መዝናኛ',all:'ሁሉም',
+ am:{ytOpen:'በYouTube ክፈት',close:'ዝጋ',ytLive:'በYouTube በቀጥታ እየተላለፈ ነው',movies:'ፊልም',music:'ሙዚቃ',kids:'ልጆች',docs:'ዘጋቢ ፊልም',backup:'ተጠባባቂ ሊንክ በመሞከር ላይ…',dev:'በበረከት ዳንኤል የተሰራ',search:'ቻናሎችን ይፈልጉ',fav:'ተወዳጆች',et:'ኢትዮጵያ',news:'ዜና',sports:'ስፖርት',ent:'መዝናኛ',all:'ሁሉም',
   pick:'ቻናል ይምረጡ',pickSub:'የኢትዮጵያ፣ የዜና፣ የስፖርት እና የመዝናኛ ቻናሎች በቀጥታ።',nothing:'ምንም እየተላለፈ አይደለም',choose:'ከታች ቻናል ይምረጡ።',
   live:'ቀጥታ',favBtn:'☆ አስቀምጥ',saved:'★ ተቀምጧል',retry:'እንደገና ሞክር',loading:'ቻናሎች እየተጫኑ ነው…',
   loadErr:'ቻናሎቹን መጫን አልተቻለም። የኢንተርኔት ግንኙነትዎን አረጋግጠው እንደገና ይሞክሩ።',noFav:'እስካሁን ተወዳጅ ቻናል የለም። ቻናል እዚህ ለማስቀመጥ ☆ን ይንኩ።',
@@ -202,7 +210,7 @@ const I18N={
   appOnlyMsg:'ይህ ቻናል የሚሰራው በ4kilo Streams አንድሮይድ መተግበሪያ ብቻ ነው።',more:'ተጨማሪ ቻናሎች',
   footer:'ቻናሎቹ ከነጻው የiptv-org የመረጃ ቋት የተወሰዱ ሲሆን በቀን ሁለት ጊዜ ይፈተሻሉ።',checked:'{n} የሚሰሩ ቻናሎች፣ {d} ተፈትሸዋል።',
   blocked:'አንዳንዶቹ በሀገርዎ ሊታገዱ ይችላሉ፤ አንዱ ካልሰራ ሌላ ይሞክሩ።'},
- om:{movies:'Fiilmii',music:'Muuziqaa',kids:'Ijoollee',docs:'Dookumantarii',backup:'Liinkii biraa yaalaa jira…',dev:'Kan qopheesse: Bereket Daniel',search:'Chaanaloota barbaadi',fav:'Kan jaallataman',et:'Itoophiyaa',news:'Oduu',sports:'Ispoortii',ent:'Bashannana',all:'Hunda',
+ om:{ytOpen:'YouTube irratti bani',close:'Cufi',ytLive:'YouTube irratti kallattiin darbaa jira',movies:'Fiilmii',music:'Muuziqaa',kids:'Ijoollee',docs:'Dookumantarii',backup:'Liinkii biraa yaalaa jira…',dev:'Kan qopheesse: Bereket Daniel',search:'Chaanaloota barbaadi',fav:'Kan jaallataman',et:'Itoophiyaa',news:'Oduu',sports:'Ispoortii',ent:'Bashannana',all:'Hunda',
   pick:'Chaanaala filadhu',pickSub:'Chaanaloota Itoophiyaa, oduu, ispoortii fi bashannanaa kallattiin.',nothing:'Homtuu hin darbu',choose:'Gadii chaanaala filadhu.',
   live:'KALLATTI',favBtn:'☆ Jaalladhu',saved:'★ Olkaa\'ameera',retry:'Irra deebi\'ii yaali',loading:'Chaanaloonni fe\'amaa jiru…',
   loadErr:'Chaanaloota fe\'uun hin danda\'amne. Walqunnamtii interneetii kee mirkaneeffadhuu irra deebi\'ii yaali.',noFav:'Ammaaf kan jaallatame hin jiru. Chaanaala as olkaa\'uuf ☆ tuqi.',
@@ -211,7 +219,7 @@ const I18N={
   appOnlyMsg:'Chaanaalli kun appii Android 4kilo Streams qofa irratti hojjeta.',more:'Chaanaloota dabalataa',
   footer:'Chaanaloonni kuusaa daataa bilisaa iptv-org irraa dhufu, guyyaatti si\'a lama qoratamu.',checked:'Chaanaloota hojjetan {n}, {d} qoratame.',
   blocked:'Tokko tokko biyya kee keessatti dhorkamuu danda\'u; tokko yoo hin hojjenne kan biraa yaali.'},
- ti:{movies:'ፊልም',music:'ሙዚቃ',kids:'ቆልዑ',docs:'ሰነዳዊ ፊልም',backup:'ካልእ ሊንክ ይፍትን ኣሎ…',dev:'ብበረከት ዳኒኤል ዝተሰርሐ',search:'ቻነላት ድለዩ',fav:'ዝተፈተዉ',et:'ኢትዮጵያ',news:'ዜና',sports:'ስፖርት',ent:'መዘናግዒ',all:'ኩሉ',
+ ti:{ytOpen:'ብYouTube ክፈት',close:'ዕጾ',ytLive:'ብYouTube ብቐጥታ ይሰራጨ ኣሎ',movies:'ፊልም',music:'ሙዚቃ',kids:'ቆልዑ',docs:'ሰነዳዊ ፊልም',backup:'ካልእ ሊንክ ይፍትን ኣሎ…',dev:'ብበረከት ዳኒኤል ዝተሰርሐ',search:'ቻነላት ድለዩ',fav:'ዝተፈተዉ',et:'ኢትዮጵያ',news:'ዜና',sports:'ስፖርት',ent:'መዘናግዒ',all:'ኩሉ',
   pick:'ቻነል ምረጹ',pickSub:'ናይ ኢትዮጵያ፣ ዜና፣ ስፖርትን መዘናግዒን ቻነላት ብቐጥታ።',nothing:'ዝሰራጨ የለን',choose:'ካብ ታሕቲ ቻነል ምረጹ።',
   live:'ብቐጥታ',favBtn:'☆ ዓቅብ',saved:'★ ተዓቂቡ',retry:'ደጊምካ ፈትን',loading:'ቻነላት ይጽዓኑ ኣለዉ…',
   loadErr:'ቻነላት ክጽዓኑ ኣይከኣሉን። ናይ ኢንተርነት ርክብኩም ኣረጋግጹ እሞ ደጊምኩም ፈትኑ።',noFav:'ክሳብ ሕጂ ዝተፈተወ ቻነል የለን። ቻነል ኣብዚ ንምዕቃብ ☆ ጠውቑ።',
@@ -220,7 +228,7 @@ const I18N={
   appOnlyMsg:'እዚ ቻነል ኣብ 4kilo Streams ኣንድሮይድ ኣፕ ጥራይ እዩ ዝሰርሕ።',more:'ተወሰኽቲ ቻነላት',
   footer:'ቻነላት ካብ ናጻ ዳታቤዝ iptv-org ዝመጹ ኮይኖም ኣብ መዓልቲ ክልተ ግዜ ይፍተኑ።',checked:'{n} ዝሰርሑ ቻነላት፣ {d} ተፈቲሾም።',
   blocked:'ገሊኦም ኣብ ሃገርኩም ክእገዱ ይኽእሉ፤ ሓደ እንተዘይሰሪሑ ካልእ ፈትኑ።'},
- so:{movies:'Filimo',music:'Muusig',kids:'Carruurta',docs:'Dukumentari',backup:'Waxaa la isku dayayaa xiriir kale…',dev:'Waxaa sameeyay Bereket Daniel',search:'Raadi kanaalada',fav:'Kuwa la jecel yahay',et:'Itoobiya',news:'Wararka',sports:'Ciyaaraha',ent:'Madadaalo',all:'Dhammaan',
+ so:{ytOpen:'Ka fur YouTube',close:'Xir',ytLive:'Toos ayuu uga socdaa YouTube',movies:'Filimo',music:'Muusig',kids:'Carruurta',docs:'Dukumentari',backup:'Waxaa la isku dayayaa xiriir kale…',dev:'Waxaa sameeyay Bereket Daniel',search:'Raadi kanaalada',fav:'Kuwa la jecel yahay',et:'Itoobiya',news:'Wararka',sports:'Ciyaaraha',ent:'Madadaalo',all:'Dhammaan',
   pick:'Dooro kanaal',pickSub:'Kanaalada Itoobiya, wararka, ciyaaraha iyo madadaalada, toos.',nothing:'Waxba ma socdaan',choose:'Hoos ka dooro kanaal.',
   live:'TOOS',favBtn:'☆ Jeclow',saved:'★ La keydiyey',retry:'Isku day mar kale',loading:'Kanaalada waa la soo rarayaa…',
   loadErr:'Kanaalada lama soo rari karin. Hubi xiriirka internetka oo isku day mar kale.',noFav:'Weli ma jiraan kanaalo aad jeceshahay. Taabo ☆ si aad halkan ugu keydiso.',
@@ -282,6 +290,12 @@ async function loadChecked(){
     const d=await r.json();checked={};
     for(const c of d.categories)checked[c.k]=c.channels.map(x=>({name:x.n,logo:x.l,url:x.u,b:x.b||[],ua:x.ua||'',ref:x.ref||'',web:x.w,lg:x.lg||[],tags:[x.q,...(x.t||[])].filter(Boolean)}));
     checkedInfo={n:d.working,when:new Date(d.updated)};
+    // Official Ethiopian channels that are live on YouTube right now go to the top of the Ethiopia tab
+    try{
+      const y=await (await fetch('youtube-live.json',{cache:'no-cache'})).json();
+      const yt=y.live.map(x=>({name:x.n,logo:x.l,yt:x.yt,emb:x.e,lg:x.lg||[],url:'yt:'+x.yt,tags:[]}));
+      checked.et=[...yt,...(checked.et||[])];
+    }catch(e){}
     applyLang();
   }catch(e){checked=false}
   return checked;
@@ -302,6 +316,7 @@ function logoHtml(c){
 }
 function tagHtml(c){
   const tags=(c.lg||[]).slice(0,2).map(l=>`<span class="l">${esc(LANGS[l]||l)}</span>`);
+  if(c.yt)tags.unshift('<span class="y">\u25B6 YouTube LIVE</span>');
   c.tags.slice(0,2).forEach(x=>tags.push(`<span class="${/geo/i.test(x)?'g':''}">${esc(x)}</span>`));
   if(!APP&&c.web===false)tags.push(`<span class="a">${esc(t('appOnly'))}</span>`);
   return tags.length?`<div class="tags">${tags.slice(0,3).join('')}</div>`:'';
@@ -374,8 +389,24 @@ function toggleFav(c){
   document.querySelectorAll('.card').forEach(el=>{const v=view[+el.dataset.i];if(v&&v.url===c.url){const b=el.querySelector('.fav');b.classList.toggle('y',isFav(c));b.textContent=isFav(c)?'★':'☆'}});
 }
 function markPlaying(){document.querySelectorAll('.card').forEach(el=>{const v=view[+el.dataset.i];el.classList.toggle('on',!!(v&&current&&v.url===current.url))})}
+function ytWatch(c){return 'https://www.youtube.com/watch?v='+c.yt}
+function openYouTube(c){if(APP&&Android.openUrl)Android.openUrl(ytWatch(c));else window.open(ytWatch(c),'_blank','noopener')}
+function ytEmbed(c){return 'https://www.youtube.com/embed/'+c.yt+'?autoplay=1&playsinline=1&rel=0&modestbranding=1'}
+function closeYt(){const o=$('ytov');if(o.hidden)return;o.hidden=true;$('ytFrame').src='about:blank';if(location.hash==='#watch')history.back()}
+function playYouTube(c){
+  if(!c.emb){openYouTube(c);return}
+  if(APP){$('ytName').textContent=c.name;$('ytFrame').src=ytEmbed(c);$('ytov').hidden=false;if(location.hash!=='#watch')location.hash='watch';$('ytClose').focus();return}
+  const scr=$('screen'),v=$('v');if(hls){hls.destroy();hls=null}v.pause();v.removeAttribute('src');
+  let f=scr.querySelector('iframe');if(!f){f=document.createElement('iframe');f.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';f.allowFullscreen=true;scr.appendChild(f)}
+  f.src=ytEmbed(c);scr.classList.add('on');setStatus('ytLive');$('retry').hidden=true;
+}
 function play(c){
   current=c;markPlaying();
+  {const f=$('screen').querySelector('iframe');if(f&&!c.yt)f.remove()}
+  if(c.yt){
+    if(!APP){$('nowName').textContent=c.name;$('nowLive').hidden=false;const nl=$('nowLogo');nl.className='logo';nl.innerHTML=`<img src="${esc(c.logo)}" referrerpolicy="no-referrer" alt="" data-i="${esc(initials(c.name))}">`;syncFavBtn();if(innerWidth<820)$('screen').scrollIntoView({behavior:'smooth',block:'start'})}
+    playYouTube(c);return;
+  }
   const urls=[c.url,...(c.b||[])];
   if(APP){if(Android.playList)Android.playList(urls.join('\n'),c.name,c.ua||'',c.ref||'');else Android.play(c.url,c.name,c.ua||'',c.ref||'');return}
   const scr=$('screen');scr.classList.remove('on');
@@ -416,6 +447,10 @@ $('more').addEventListener('click',appendCards);
 let qt;$('q').addEventListener('input',()=>{clearTimeout(qt);qt=setTimeout(render,180)});
 $('favNow').addEventListener('click',()=>current&&toggleFav(current));
 $('retry').addEventListener('click',()=>current&&play(current));
+$('ytClose').addEventListener('click',closeYt);
+$('ytOpen').addEventListener('click',()=>current&&current.yt&&openYouTube(current));
+addEventListener('hashchange',()=>{if(location.hash!=='#watch'&&!$('ytov').hidden){$('ytov').hidden=true;$('ytFrame').src='about:blank';const c=document.querySelector('.card.on');if(c)c.focus()}});
+if(location.hash==='#watch')history.replaceState(null,'',location.pathname);
 $('lang').addEventListener('change',e=>{lang=e.target.value;store.set('4k.lang',lang);applyLang();render()});
 
 // Arrow keys / TV remote: move focus to the nearest item in that direction

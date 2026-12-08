@@ -5,17 +5,20 @@ import android.app.Activity
 import android.app.UiModeManager
 import android.content.res.Configuration
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.View
 import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.TextView
 
 /** Shows the channel guide from GitHub Pages and hands playback to the native player. */
@@ -29,6 +32,8 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val startedAt = SystemClock.elapsedRealtime()
     private var loadFailed = false
+    private var fullView: View? = null
+    private var fullCallback: WebChromeClient.CustomViewCallback? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,6 +56,17 @@ class MainActivity : Activity() {
                     if (request.isForMainFrame) showError()
                 }
             }
+            // Lets YouTube's player go full screen
+            webChromeClient = object : WebChromeClient() {
+                override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+                    hideFullScreen()
+                    fullView = view
+                    fullCallback = callback
+                    (window.decorView as FrameLayout).addView(view, FrameLayout.LayoutParams(-1, -1))
+                }
+
+                override fun onHideCustomView() = hideFullScreen()
+            }
             addJavascriptInterface(Bridge(), "Android")
         }
         web.isFocusable = true
@@ -62,6 +78,14 @@ class MainActivity : Activity() {
         } else {
             web.loadUrl(GUIDE_URL)
         }
+    }
+
+    private fun hideFullScreen() {
+        val v = fullView ?: return
+        (window.decorView as FrameLayout).removeView(v)
+        fullView = null
+        fullCallback?.onCustomViewHidden()
+        fullCallback = null
     }
 
     /** Keep the loading screen up for at least 1.5 s, then fade it out. */
@@ -106,7 +130,8 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (!loadFailed && web.canGoBack()) web.goBack() else super.onBackPressed()
+        if (fullView != null) hideFullScreen()
+        else if (!loadFailed && web.canGoBack()) web.goBack() else super.onBackPressed()
     }
 
     inner class Bridge {
@@ -137,6 +162,18 @@ class MainActivity : Activity() {
                         .putExtra(PlayerActivity.EXTRA_UA, userAgent)
                         .putExtra(PlayerActivity.EXTRA_REF, referrer)
                 )
+            }
+        }
+
+        /** Opens a link outside the app, e.g. a YouTube live stream in the YouTube app. */
+        @JavascriptInterface
+        fun openUrl(url: String) {
+            if (!url.startsWith("https://")) return
+            runOnUiThread {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                } catch (e: Exception) {
+                }
             }
         }
 

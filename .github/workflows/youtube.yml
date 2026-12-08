@@ -1,0 +1,44 @@
+name: Check YouTube live
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  push:
+    branches: [main]
+    paths: ['youtube-channels.json', 'scripts/check_youtube.py', '.github/workflows/youtube.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: check-youtube
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Find live Ethiopian channels on YouTube
+        run: python scripts/check_youtube.py
+
+      - name: Save youtube-live.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add youtube-live.json
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "Update live YouTube channels"
+          git pull --rebase origin main
+          git push
+          gh api -X POST "repos/${{ github.repository }}/pages/builds" || true
+        env:
+          GH_TOKEN: ${{ github.token }}
