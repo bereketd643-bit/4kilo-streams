@@ -7,11 +7,12 @@ android {
     namespace = "com.bunatv.app"
     compileSdk = 34
     defaultConfig {
-        applicationId = "com.bunatv.app"
+        applicationId = "com.fourkilo.streams"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        // GitHub Actions sets GITHUB_RUN_NUMBER, so every build installs over the last one
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+        versionName = "1.0.$versionCode"
     }
     buildTypes {
         release {

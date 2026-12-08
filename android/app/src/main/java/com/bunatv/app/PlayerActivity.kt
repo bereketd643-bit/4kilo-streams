@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
@@ -22,15 +23,19 @@ class PlayerActivity : Activity() {
     companion object {
         const val EXTRA_URL = "url"
         const val EXTRA_NAME = "name"
+        const val EXTRA_UA = "ua"
+        const val EXTRA_REF = "ref"
     }
 
     private var player: ExoPlayer? = null
+    private lateinit var playerView: PlayerView
     private val handler = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_player)
+        playerView = findViewById(R.id.playerView)
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN
             or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
@@ -44,11 +49,16 @@ class PlayerActivity : Activity() {
     override fun onStart() {
         super.onStart()
         val url = intent.getStringExtra(EXTRA_URL) ?: return finish()
+        val ua = intent.getStringExtra(EXTRA_UA).orEmpty()
+        val ref = intent.getStringExtra(EXTRA_REF).orEmpty()
         val http = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
-            .setUserAgent("Mozilla/5.0 (Linux; Android) BunaTV/1.0")
+            .setUserAgent(ua.ifEmpty { "Mozilla/5.0 (Linux; Android) 4kiloStreams/1.0" })
             .setConnectTimeoutMs(15000)
             .setReadTimeoutMs(15000)
+        if (ref.isNotEmpty()) {
+            http.setDefaultRequestProperties(mapOf("Referer" to ref))
+        }
 
         val item = MediaItem.Builder().setUri(url).apply {
             if (url.contains(".m3u8", ignoreCase = true) || url.contains(".m3u", ignoreCase = true)) {
@@ -59,7 +69,7 @@ class PlayerActivity : Activity() {
         player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(http))
             .build().also { p ->
-                findViewById<PlayerView>(R.id.playerView).player = p
+                playerView.player = p
                 p.addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
                         Toast.makeText(
@@ -74,6 +84,19 @@ class PlayerActivity : Activity() {
                 p.prepare()
                 p.playWhenReady = true
             }
+    }
+
+    /** TV remote: OK and arrow keys show the player controls. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN,
+            KeyEvent.KEYCODE_VOLUME_MUTE -> return super.dispatchKeyEvent(event)
+        }
+        if (!playerView.isControllerFullyVisible && event.action == KeyEvent.ACTION_DOWN) {
+            playerView.showController()
+            return true
+        }
+        return playerView.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)
     }
 
     override fun onStop() {

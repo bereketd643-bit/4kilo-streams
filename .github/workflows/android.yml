@@ -24,23 +24,25 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build debug APK
+      - name: Build APK
         working-directory: android
         run: gradle assembleDebug --no-daemon
 
       - name: Rename APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk BunaTV.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk 4kilo-Streams.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: BunaTV-apk
-          path: BunaTV.apk
+          name: 4kilo-Streams-apk
+          path: 4kilo-Streams.apk
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
-          name: Buna TV v1.0.${{ github.run_number }}
-          body: Download BunaTV.apk below and install it on your Android phone (allow installing from unknown sources).
-          files: BunaTV.apk
+          name: 4kilo Streams v1.0.${{ github.run_number }}
+          body: |
+            Download **4kilo-Streams.apk** below and open it on your Android phone or Android TV (allow installing from unknown sources).
+            Works on phones and Android TV. Ethiopian, news, sports and entertainment channels, in English, Amharic, Afaan Oromoo, Tigrinya and Somali.
+          files: 4kilo-Streams.apk
           make_latest: true
