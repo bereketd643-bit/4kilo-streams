@@ -398,7 +398,10 @@ function play(c){
       hls.on(Hls.Events.ERROR,(e,d)=>{if(d.fatal)fail()});
     }else{v.src=urls[idx];v.play().catch(fail);v.onerror=fail}
   }
-  v.onplaying=ok;start();
+  // A link that stalls for 15 seconds is treated as broken: rotate to the next one
+  let stall=null;
+  v.onwaiting=()=>{clearTimeout(stall);stall=setTimeout(()=>{if(current===c&&v.readyState<3)fail()},15000)};
+  v.onplaying=()=>{clearTimeout(stall);ok()};start();
 }
 
 // ---------- Events ----------

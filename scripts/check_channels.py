@@ -3,11 +3,14 @@
 
 Combines several free, public sources:
   - the iptv-org database (streams.json) and its Ethiopian country/language playlists
+  - every Ethiopian link in iptv-org's history and in public copies (forks) of it
   - the Free-TV playlist (only mainstream channels that are free to watch)
+  - public playlists listed in sources.txt (only their Ethiopian channels are used)
   - extra-streams.m3u in this repo (your own links)
 Then it tests every stream: the playlist must load, a variant must list video
 segments, and the first segment must download. Geo-blocked, YouTube and Twitch
-links are skipped. Each channel keeps up to 3 working links so the player can
+links are skipped, and so are links into private paid IPTV accounts. Each
+channel keeps up to 5 working links so the player can
 switch to a backup when one fails.
 """
 import json
@@ -25,9 +28,13 @@ FREE_TV = os.environ.get("FREE_TV", "https://raw.githubusercontent.com/Free-TV/I
 OUT = os.environ.get("OUT", "channels.json")
 EXTRA_LOGOS = os.environ.get("EXTRA_LOGOS", "logos-extra.json")
 EXTRA_STREAMS = os.environ.get("EXTRA_STREAMS", "extra-streams.m3u")
+SOURCES = os.environ.get("SOURCES", "sources.txt")
+GH_TOKEN = os.environ.get("GITHUB_TOKEN", "")
+HISTORY_PATHS = ["streams/et.m3u", "channels/et.m3u"]
+HISTORY_PAGES = int(os.environ.get("HISTORY_PAGES", "3"))
 TIMEOUT = float(os.environ.get("TIMEOUT", "12"))
 WORKERS = int(os.environ.get("WORKERS", "96"))
-MAX_LINKS = 3
+MAX_LINKS = 5
 DEFAULT_UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36"
 
 ET_PLAYLISTS = ["countries/et.m3u", "languages/amh.m3u", "languages/tir.m3u", "languages/som.m3u"]
@@ -66,6 +73,14 @@ TOP = {
 }
 QUALITY_RANK = {"2160p": 6, "1440p": 5, "1080p": 4, "720p": 3, "576p": 2, "480p": 1}
 SKIP_URL = re.compile(r"youtube\.com|youtu\.be|twitch\.tv", re.I)
+# Links into private IPTV subscriptions (Xtream-style user/password paths): never used
+PRIVATE_URL = re.compile(r"/(live|movie|series)/[^/]+/[^/]+/\d+|get\.php|player_api|username=|password=|/play/[^/]+/[^/]+/\d", re.I)
+# Ethiopian channel names that may appear in other playlists without an id
+ET_NAMES = ["ebc", "etv", "etvnews", "etvzena", "etvmezinagna", "etvlanguages", "fanatv", "fana", "waltatv", "walta",
+            "amharatv", "addistv", "ahadutv", "artstv", "kanatv", "nahootv", "jtvethiopia", "ltvethiopia", "ashamtv",
+            "balagerutv", "esat", "omn", "oromiamedianetwork", "obn", "tigraitv", "dimtsiweyane", "eotctv", "mereja",
+            "merejatv", "nesihatv", "afrihealthtv", "ebstv", "ebs", "abbaytv", "enntv", "debubtv", "diretv", "harartv",
+            "afartv", "somaliregiontv", "sidamatv", "wolaitatv", "minbertv", "bisrattv", "zawyatv", "harimatv", "daewatv"]
 
 
 # ---------- fetching ----------
@@ -165,6 +180,52 @@ def norm(name):
     return re.sub(r"[^a-z0-9]", "", name.lower())
 
 
+def gh_api(url):
+    headers = {"User-Agent": DEFAULT_UA, "Accept": "application/vnd.github+json"}
+    if GH_TOKEN:
+        headers["Authorization"] = "Bearer " + GH_TOKEN
+    with urlopen(Request(url, headers=headers), timeout=60) as r:
+        return json.load(r)
+
+
+def history_playlists(repo, path, pages):
+    """Every past version of a playlist file in a GitHub repo."""
+    texts, shas = [], []
+    for page in range(1, pages + 1):
+        try:
+            commits = gh_api(f"https://api.github.com/repos/{repo}/commits?path={path}&per_page=100&page={page}")
+        except Exception as e:
+            print(f"History {repo}/{path}: {e}")
+            break
+        shas += [c["sha"] for c in commits]
+        if len(commits) < 100:
+            break
+
+    def grab(sha):
+        try:
+            return get_text(f"https://raw.githubusercontent.com/{repo}/{sha}/{path}")
+        except Exception:
+            return ""
+
+    with ThreadPoolExecutor(16) as ex:
+        texts = [t for t in ex.map(grab, shas) if t]
+    return texts
+
+
+def read_sources():
+    """sources.txt: 'fork owner/repo' lines and playlist URLs."""
+    forks, urls = [], []
+    if os.path.exists(SOURCES):
+        with open(SOURCES, encoding="utf-8") as f:
+            for line in f:
+                line = line.split("#", 1)[0].strip()
+                if line.startswith("fork "):
+                    forks.append(line[5:].strip())
+                elif line.startswith("http"):
+                    urls.append(line)
+    return forks, urls
+
+
 # ---------- logos and ranking ----------
 def pick_logo(channel_id, logos_by_channel, extra, website):
     if channel_id in extra:
@@ -228,7 +289,8 @@ def main():
     wanted, seen = [], set()
 
     def add(s, ch, cats):
-        if s["url"] in seen or SKIP_URL.search(s["url"]) or any("geo" in l.lower() for l in s.get("labels") or []):
+        if (s["url"] in seen or SKIP_URL.search(s["url"]) or PRIVATE_URL.search(s["url"])
+                or any("geo" in l.lower() for l in s.get("labels") or [])):
             return
         seen.add(s["url"])
         wanted.append((s, ch, cats))
@@ -257,6 +319,39 @@ def main():
     if os.path.exists(EXTRA_STREAMS):
         with open(EXTRA_STREAMS, encoding="utf-8") as f:
             sources.append((True, parse_m3u(f.read())))
+
+    # Ethiopian links from iptv-org's history and from public forks of it
+    forks, urls = read_sources()
+    hist = []
+    for path in HISTORY_PATHS:
+        hist += history_playlists("iptv-org/iptv", path, HISTORY_PAGES)
+    for fork in forks:
+        for branch in ("master", "main"):
+            for path in HISTORY_PATHS:
+                try:
+                    hist.append(get_text(f"https://raw.githubusercontent.com/{fork}/{branch}/{path}"))
+                except Exception:
+                    pass
+    hist_items = [it for t in hist for it in parse_m3u(t)]
+    print(f"Ethiopian links from history and forks: {len(hist_items)} ({len(set(i['url'] for i in hist_items))} different)")
+    sources.append((True, hist_items))
+
+    # Other public playlists: only their Ethiopian channels
+    et_names = {norm(c["name"]) for c in channels.values() if c.get("country") == "ET"}
+    et_names |= {norm(n) for c in channels.values() if c.get("country") == "ET" for n in (c.get("alt_names") or [])}
+    et_names |= set(ET_NAMES)
+    for url in urls:
+        try:
+            items = parse_m3u(get_text(url))
+        except Exception as e:
+            print(f"Could not read {url}: {e}")
+            continue
+        picked = [it for it in items
+                  if it["tvg"].split("@")[0].lower().endswith(".et") or "ethiop" in it["group"].lower()
+                  or norm(it["name"]) in et_names
+                  or any(norm(it["name"]).startswith(n) for n in et_names if len(n) >= 6)]
+        print(f"{url}: {len(picked)} Ethiopian of {len(items)}")
+        sources.append((True, picked))
 
     for ethiopian, items in sources:
         for it in items:

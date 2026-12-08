@@ -1,0 +1,17 @@
+# Extra public sources for Ethiopian channels. Only Ethiopian channels are taken from them,
+# and every link is tested before it is used. Links into private paid IPTV accounts are skipped.
+#
+# "fork owner/repo" = a public copy of iptv-org; its streams/et.m3u (or channels/et.m3u) is read.
+fork Koodeyo-Media/iptv-org
+fork WilliamWu23/iptv_m3u_list
+fork little3388/iptv-org
+fork rafikmechria/iptv-bot
+fork piktokenn/iptv-streams
+fork kimwang1978/iptv-org
+fork cchows07/iptv-list
+fork fisherbryant/iptv_English
+fork 6j9/iptv-alllllllllllll
+fork cbaldini/iptv
+#
+# Public playlist URLs:
+https://raw.githubusercontent.com/dmandache/my-iptv-playlist/master/tv.m3u

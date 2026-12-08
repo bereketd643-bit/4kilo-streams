@@ -31,6 +31,7 @@ class PlayerActivity : Activity() {
     private var player: ExoPlayer? = null
     private var urls: List<String> = emptyList()
     private var index = 0
+    private val stallCheck = Runnable { if (player?.playbackState == Player.STATE_BUFFERING) nextLink() }
     private lateinit var playerView: PlayerView
     private val handler = Handler(Looper.getMainLooper())
 
@@ -70,28 +71,34 @@ class PlayerActivity : Activity() {
             .build().also { p ->
                 playerView.player = p
                 p.addListener(object : Player.Listener {
-                    override fun onPlayerError(error: PlaybackException) {
-                        // Switch to the next working link, if there is one
-                        if (index + 1 < urls.size) {
-                            index++
-                            Toast.makeText(this@PlayerActivity, "Trying a backup link…", Toast.LENGTH_SHORT).show()
-                            p.setMediaItem(mediaItem(urls[index]))
-                            p.prepare()
-                            p.playWhenReady = true
-                        } else {
-                            Toast.makeText(
-                                this@PlayerActivity,
-                                "This channel is not available right now. Try another one.",
-                                Toast.LENGTH_LONG
-                            ).show()
-                            finish()
-                        }
+                    override fun onPlayerError(error: PlaybackException) = nextLink()
+
+                    // A link that stays buffering for 15 seconds is treated as broken
+                    override fun onPlaybackStateChanged(state: Int) {
+                        handler.removeCallbacks(stallCheck)
+                        if (state == Player.STATE_BUFFERING) handler.postDelayed(stallCheck, 15000)
                     }
                 })
                 p.setMediaItem(mediaItem(urls[index]))
                 p.prepare()
                 p.playWhenReady = true
             }
+    }
+
+    /** Rotate to the next working link, or close if none is left. */
+    private fun nextLink() {
+        val p = player ?: return
+        handler.removeCallbacks(stallCheck)
+        if (index + 1 < urls.size) {
+            index++
+            Toast.makeText(this, "Trying a backup link (${index + 1}/${urls.size})…", Toast.LENGTH_SHORT).show()
+            p.setMediaItem(mediaItem(urls[index]))
+            p.prepare()
+            p.playWhenReady = true
+        } else {
+            Toast.makeText(this, "This channel is not available right now. Try another one.", Toast.LENGTH_LONG).show()
+            finish()
+        }
     }
 
     private fun mediaItem(url: String): MediaItem = MediaItem.Builder().setUri(url).apply {
@@ -115,6 +122,7 @@ class PlayerActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        handler.removeCallbacks(stallCheck)
         player?.release()
         player = null
     }
