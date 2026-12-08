@@ -20,6 +20,12 @@ from urllib.request import Request, urlopen
 API = os.environ.get("IPTV_API", "https://iptv-org.github.io/api/")
 OUT = os.environ.get("OUT", "channels.json")
 EXTRA_LOGOS = os.environ.get("EXTRA_LOGOS", "logos-extra.json")
+EXTRA_STREAMS = os.environ.get("EXTRA_STREAMS", "extra-streams.m3u")
+PLAYLISTS = os.environ.get("IPTV_PLAYLISTS", "https://iptv-org.github.io/iptv/")
+# More Ethiopian sources: iptv-org's country and language playlists catch streams
+# that are not linked to a channel in the database
+ET_PLAYLISTS = ["countries/et.m3u", "languages/amh.m3u", "languages/orm.m3u", "languages/gaz.m3u",
+                "languages/tir.m3u", "languages/som.m3u", "languages/aar.m3u", "languages/sid.m3u"]
 TIMEOUT = float(os.environ.get("TIMEOUT", "12"))
 WORKERS = int(os.environ.get("WORKERS", "64"))
 DEFAULT_UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36"
@@ -57,6 +63,34 @@ def fetch(url, ua=None, ref=None, limit=262144):
     with urlopen(Request(url, headers=headers), timeout=TIMEOUT) as r:
         body = r.read(limit).decode("utf-8", "replace")
         return r.status, r.headers, body, r.geturl()
+
+
+def parse_m3u(text):
+    """Return stream dicts from an M3U playlist, with name, logo and headers."""
+    out, info, opts = [], None, {}
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("#EXTINF"):
+            attrs = dict(re.findall(r'([\w-]+)="([^"]*)"', line))
+            raw = line.rsplit(",", 1)[-1].strip()
+            quality = (re.search(r"\((\d{3,4}p)\)", raw) or [None, ""])[1]
+            labels = re.findall(r"\[([^\]]+)\]", raw)
+            name = re.sub(r"\s*\(.*?\)|\s*\[.*?\]", "", raw).strip()
+            info, opts = {"name": name, "logo": attrs.get("tvg-logo", ""), "tvg": attrs.get("tvg-id", ""),
+                          "quality": quality, "labels": labels}, {}
+        elif line.startswith("#EXTVLCOPT:"):
+            k, _, v = line[11:].partition("=")
+            opts[k.strip().lower()] = v.strip()
+        elif line and not line.startswith("#") and info:
+            out.append(dict(info, url=line, user_agent=opts.get("http-user-agent"),
+                            referrer=opts.get("http-referrer") or opts.get("http-referer")))
+            info = None
+    return out
+
+
+def get_text(url):
+    with urlopen(Request(url, headers={"User-Agent": DEFAULT_UA}), timeout=60) as r:
+        return r.read().decode("utf-8", "replace")
 
 
 def check_stream(s):
@@ -162,6 +196,38 @@ def main():
         cats = [k for k, v in CATS.items() if v["match"](ch)]
         if cats:
             wanted.append((s, ch, cats))
+    # Extra Ethiopian streams from playlists (and extra-streams.m3u in this repo)
+    seen_urls = {w[0]["url"] for w in wanted}
+    extra_items = []
+    for name in ET_PLAYLISTS:
+        try:
+            extra_items += parse_m3u(get_text(PLAYLISTS + name))
+        except Exception as e:
+            print(f"Could not read {name}: {e}")
+    if os.path.exists(EXTRA_STREAMS):
+        with open(EXTRA_STREAMS, encoding="utf-8") as f:
+            extra_items += parse_m3u(f.read())
+    added = 0
+    for it in extra_items:
+        url = it["url"]
+        if url in seen_urls or "youtube.com" in url or "youtu.be" in url:
+            continue
+        cid = it["tvg"].split("@")[0] if it["tvg"] else ""
+        base = channels.get(cid)
+        if base and (cid in blocked or base.get("is_nsfw") or base.get("closed")):
+            continue
+        ch = dict(base) if base else {"id": "x:" + it["name"].lower(), "name": it["name"], "country": "ET",
+                                     "categories": [], "website": None}
+        ch["_langs"] = set(base.get("_langs", set())) if base else set()
+        ch["_logo"] = it["logo"]
+        cats = sorted(set(["et"] + [k for k, v in CATS.items() if k != "et" and v["match"](ch)]))
+        s = {"url": url, "user_agent": it["user_agent"], "referrer": it["referrer"], "quality": it["quality"],
+             "labels": it["labels"], "feed": None, "title": it["name"]}
+        wanted.append((s, ch, cats))
+        seen_urls.add(url)
+        added += 1
+    print(f"Added {added} extra Ethiopian streams from playlists", flush=True)
+
     print(f"Testing {len(wanted)} streams for {len({w[1]['id'] for w in wanted})} channels...", flush=True)
 
     with ThreadPoolExecutor(WORKERS) as ex:
@@ -186,7 +252,7 @@ def main():
             name = re.sub(r"\s*\(.*?\)|\s*\[.*?\]", "", title).strip() or name
         item = {
             "n": name,
-            "l": pick_logo(cid, logos_by_channel, extra, ch.get("website")),
+            "l": pick_logo(cid, logos_by_channel, extra, ch.get("website")) or ch.get("_logo", ""),
             "u": s["url"],
             "q": s.get("quality") or "",
             "t": s.get("labels") or [],

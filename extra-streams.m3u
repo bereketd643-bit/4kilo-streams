@@ -1,0 +1,12 @@
+#EXTM3U
+# Add your own Ethiopian channels here, one entry per channel.
+# Only add links you are allowed to use (for example, official streams a broadcaster publishes on its own website).
+# Every link is tested twice a day; links that don't work are left out of the app automatically.
+#
+# Example:
+# #EXTINF:-1 tvg-logo="https://example.com/logo.png",Channel Name (720p)
+# https://example.com/live/index.m3u8
+#
+# For a stream that needs a referrer or user agent, add these lines before the link:
+# #EXTVLCOPT:http-referrer=https://example.com/
+# #EXTVLCOPT:http-user-agent=Mozilla/5.0

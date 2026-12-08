@@ -31,9 +31,27 @@ header{display:flex;align-items:center;gap:12px;padding:12px max(4vw,14px);backg
 .lang{height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 10px;cursor:pointer;transition:border-color .2s}
 .lang:hover,.lang:focus{border-color:var(--acc);outline:none}
 @media(max-width:600px){header{flex-wrap:wrap}.search{order:3;max-width:none;flex-basis:100%}.lang{margin-left:auto}}
+/* Loading screen */
+#splash{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:radial-gradient(circle at 50% 40%,#1a2130,#0b0d12 70%);transition:opacity .5s var(--ease),visibility .5s}
+#splash.done{opacity:0;visibility:hidden}
+#splash .in{text-align:center;padding:20px;animation:rise .6s var(--ease) both}
+#splash svg{width:104px;height:104px;animation:float 2.4s ease-in-out infinite}
+#splash b{display:block;font-size:32px;font-weight:800;letter-spacing:-.02em;margin-top:6px}
+#splash b span{color:var(--acc)}
+#splash .bar{width:170px;height:4px;border-radius:4px;background:#262c3a;margin:18px auto 16px;overflow:hidden}
+#splash .bar i{display:block;height:100%;width:40%;background:var(--acc);border-radius:4px;animation:load 1.1s ease-in-out infinite}
+@keyframes load{from{transform:translateX(-100%)}to{transform:translateX(260%)}}
+#splash small{display:block;color:var(--dim);font-size:13px;letter-spacing:.02em}
+.app #splash{display:none}
 </style>
 </head>
 <body>
+<div id="splash" aria-hidden="true"><div class="in">
+  <svg viewBox="0 0 108 108"><rect x="18" y="36" width="72" height="46" rx="7" fill="#ffb400"/><rect x="25" y="42" width="58" height="34" rx="4" fill="#0b0d12"/><path d="M48 50l14 9.5-14 9.5z" fill="#e6261f"/><path d="M42 20l12 14 12-14 4 3-14 15h-4L38 23z" fill="#ffb400"/></svg>
+  <b>4kilo <span>Streams</span></b>
+  <div class="bar"><i></i></div>
+  <small data-t="dev">Developed by Bereket Daniel</small>
+</div></div>
 <header>
   <a class="brand" href="#" aria-label="4kilo Streams">
     <svg viewBox="0 0 108 108" aria-hidden="true"><rect x="18" y="36" width="72" height="46" rx="7" fill="#ffb400"/><rect x="25" y="42" width="58" height="34" rx="4" fill="#0b0d12"/><path d="M48 50l14 9.5-14 9.5z" fill="#e6261f"/><path d="M42 20l12 14 12-14 4 3-14 15h-4L38 23z" fill="#ffb400"/></svg>
@@ -138,6 +156,7 @@ header{display:flex;align-items:center;gap:12px;padding:12px max(4vw,14px);backg
 .msg{padding:30px max(4vw,14px);color:var(--dim);text-align:center}
 footer{padding:20px max(4vw,14px) 40px;color:var(--dim);font-size:13px;border-top:1px solid var(--line)}
 footer a{color:var(--dim)}
+footer .dev{display:block;color:var(--ink);font-weight:700;margin-bottom:6px}
 
 /* Inside the Android app the native player is used, so the web player is hidden */
 .app .stage{display:none}
@@ -158,14 +177,14 @@ footer a{color:var(--dim)}
   <div id="sentinel"></div>
   <div class="more"><button class="btn" id="more" hidden data-t="more">Show more channels</button></div>
 </main>
-<footer><span data-t="footer">Channels come from the free iptv-org database and are tested twice a day.</span> <span id="checked"></span> <span data-t="blocked">Some may be blocked in your country; if one doesn't play, try another.</span> <a href="https://github.com/iptv-org/iptv">iptv-org</a></footer>
+<footer><span class="dev" data-t="dev">Developed by Bereket Daniel</span><span data-t="footer">Channels come from the free iptv-org database and are tested twice a day.</span> <span id="checked"></span> <span data-t="blocked">Some may be blocked in your country; if one doesn't play, try another.</span> <a href="https://github.com/iptv-org/iptv">iptv-org</a></footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.13/hls.min.js"></script>
 <script>
 {
 // ---------- Languages ----------
 const I18N={
- en:{search:'Search channels',fav:'Favourites',et:'Ethiopia',news:'News',sports:'Sports',ent:'Entertainment',all:'All',
+ en:{dev:'Developed by Bereket Daniel',search:'Search channels',fav:'Favourites',et:'Ethiopia',news:'News',sports:'Sports',ent:'Entertainment',all:'All',
   pick:'Pick a channel',pickSub:'Ethiopian, news, sports and entertainment channels, live.',nothing:'Nothing playing',choose:'Choose a channel below.',
   live:'LIVE',favBtn:'☆ Favourite',saved:'★ Saved',retry:'Retry',loading:'Loading channels…',
   loadErr:'Could not load channels. Check your internet connection and try again.',noFav:'No favourites yet. Tap ☆ on any channel to save it here.',
@@ -174,7 +193,7 @@ const I18N={
   appOnlyMsg:'This channel only plays in the 4kilo Streams Android app.',more:'Show more channels',
   footer:'Channels come from the free iptv-org database and are tested twice a day.',checked:'{n} working channels, checked {d}.',
   blocked:"Some may be blocked in your country; if one doesn't play, try another."},
- am:{search:'ቻናሎችን ይፈልጉ',fav:'ተወዳጆች',et:'ኢትዮጵያ',news:'ዜና',sports:'ስፖርት',ent:'መዝናኛ',all:'ሁሉም',
+ am:{dev:'በበረከት ዳንኤል የተሰራ',search:'ቻናሎችን ይፈልጉ',fav:'ተወዳጆች',et:'ኢትዮጵያ',news:'ዜና',sports:'ስፖርት',ent:'መዝናኛ',all:'ሁሉም',
   pick:'ቻናል ይምረጡ',pickSub:'የኢትዮጵያ፣ የዜና፣ የስፖርት እና የመዝናኛ ቻናሎች በቀጥታ።',nothing:'ምንም እየተላለፈ አይደለም',choose:'ከታች ቻናል ይምረጡ።',
   live:'ቀጥታ',favBtn:'☆ አስቀምጥ',saved:'★ ተቀምጧል',retry:'እንደገና ሞክር',loading:'ቻናሎች እየተጫኑ ነው…',
   loadErr:'ቻናሎቹን መጫን አልተቻለም። የኢንተርኔት ግንኙነትዎን አረጋግጠው እንደገና ይሞክሩ።',noFav:'እስካሁን ተወዳጅ ቻናል የለም። ቻናል እዚህ ለማስቀመጥ ☆ን ይንኩ።',
@@ -183,7 +202,7 @@ const I18N={
   appOnlyMsg:'ይህ ቻናል የሚሰራው በ4kilo Streams አንድሮይድ መተግበሪያ ብቻ ነው።',more:'ተጨማሪ ቻናሎች',
   footer:'ቻናሎቹ ከነጻው የiptv-org የመረጃ ቋት የተወሰዱ ሲሆን በቀን ሁለት ጊዜ ይፈተሻሉ።',checked:'{n} የሚሰሩ ቻናሎች፣ {d} ተፈትሸዋል።',
   blocked:'አንዳንዶቹ በሀገርዎ ሊታገዱ ይችላሉ፤ አንዱ ካልሰራ ሌላ ይሞክሩ።'},
- om:{search:'Chaanaloota barbaadi',fav:'Kan jaallataman',et:'Itoophiyaa',news:'Oduu',sports:'Ispoortii',ent:'Bashannana',all:'Hunda',
+ om:{dev:'Kan qopheesse: Bereket Daniel',search:'Chaanaloota barbaadi',fav:'Kan jaallataman',et:'Itoophiyaa',news:'Oduu',sports:'Ispoortii',ent:'Bashannana',all:'Hunda',
   pick:'Chaanaala filadhu',pickSub:'Chaanaloota Itoophiyaa, oduu, ispoortii fi bashannanaa kallattiin.',nothing:'Homtuu hin darbu',choose:'Gadii chaanaala filadhu.',
   live:'KALLATTI',favBtn:'☆ Jaalladhu',saved:'★ Olkaa\'ameera',retry:'Irra deebi\'ii yaali',loading:'Chaanaloonni fe\'amaa jiru…',
   loadErr:'Chaanaloota fe\'uun hin danda\'amne. Walqunnamtii interneetii kee mirkaneeffadhuu irra deebi\'ii yaali.',noFav:'Ammaaf kan jaallatame hin jiru. Chaanaala as olkaa\'uuf ☆ tuqi.',
@@ -192,7 +211,7 @@ const I18N={
   appOnlyMsg:'Chaanaalli kun appii Android 4kilo Streams qofa irratti hojjeta.',more:'Chaanaloota dabalataa',
   footer:'Chaanaloonni kuusaa daataa bilisaa iptv-org irraa dhufu, guyyaatti si\'a lama qoratamu.',checked:'Chaanaloota hojjetan {n}, {d} qoratame.',
   blocked:'Tokko tokko biyya kee keessatti dhorkamuu danda\'u; tokko yoo hin hojjenne kan biraa yaali.'},
- ti:{search:'ቻነላት ድለዩ',fav:'ዝተፈተዉ',et:'ኢትዮጵያ',news:'ዜና',sports:'ስፖርት',ent:'መዘናግዒ',all:'ኩሉ',
+ ti:{dev:'ብበረከት ዳኒኤል ዝተሰርሐ',search:'ቻነላት ድለዩ',fav:'ዝተፈተዉ',et:'ኢትዮጵያ',news:'ዜና',sports:'ስፖርት',ent:'መዘናግዒ',all:'ኩሉ',
   pick:'ቻነል ምረጹ',pickSub:'ናይ ኢትዮጵያ፣ ዜና፣ ስፖርትን መዘናግዒን ቻነላት ብቐጥታ።',nothing:'ዝሰራጨ የለን',choose:'ካብ ታሕቲ ቻነል ምረጹ።',
   live:'ብቐጥታ',favBtn:'☆ ዓቅብ',saved:'★ ተዓቂቡ',retry:'ደጊምካ ፈትን',loading:'ቻነላት ይጽዓኑ ኣለዉ…',
   loadErr:'ቻነላት ክጽዓኑ ኣይከኣሉን። ናይ ኢንተርነት ርክብኩም ኣረጋግጹ እሞ ደጊምኩም ፈትኑ።',noFav:'ክሳብ ሕጂ ዝተፈተወ ቻነል የለን። ቻነል ኣብዚ ንምዕቃብ ☆ ጠውቑ።',
@@ -201,7 +220,7 @@ const I18N={
   appOnlyMsg:'እዚ ቻነል ኣብ 4kilo Streams ኣንድሮይድ ኣፕ ጥራይ እዩ ዝሰርሕ።',more:'ተወሰኽቲ ቻነላት',
   footer:'ቻነላት ካብ ናጻ ዳታቤዝ iptv-org ዝመጹ ኮይኖም ኣብ መዓልቲ ክልተ ግዜ ይፍተኑ።',checked:'{n} ዝሰርሑ ቻነላት፣ {d} ተፈቲሾም።',
   blocked:'ገሊኦም ኣብ ሃገርኩም ክእገዱ ይኽእሉ፤ ሓደ እንተዘይሰሪሑ ካልእ ፈትኑ።'},
- so:{search:'Raadi kanaalada',fav:'Kuwa la jecel yahay',et:'Itoobiya',news:'Wararka',sports:'Ciyaaraha',ent:'Madadaalo',all:'Dhammaan',
+ so:{dev:'Waxaa sameeyay Bereket Daniel',search:'Raadi kanaalada',fav:'Kuwa la jecel yahay',et:'Itoobiya',news:'Wararka',sports:'Ciyaaraha',ent:'Madadaalo',all:'Dhammaan',
   pick:'Dooro kanaal',pickSub:'Kanaalada Itoobiya, wararka, ciyaaraha iyo madadaalada, toos.',nothing:'Waxba ma socdaan',choose:'Hoos ka dooro kanaal.',
   live:'TOOS',favBtn:'☆ Jeclow',saved:'★ La keydiyey',retry:'Isku day mar kale',loading:'Kanaalada waa la soo rarayaa…',
   loadErr:'Kanaalada lama soo rari karin. Hubi xiriirka internetka oo isku day mar kale.',noFav:'Weli ma jiraan kanaalo aad jeceshahay. Taabo ☆ si aad halkan ugu keydiso.',
@@ -307,6 +326,9 @@ function renderChips(list){
 }
 function skeleton(n){return Array.from({length:n},()=>'<div class="card sk"><div class="logo"></div><i></i><i></i></div>').join('')}
 
+const T0=performance.now();
+function hideSplash(){const s=$('splash');if(!s||s.classList.contains('done'))return;setTimeout(()=>s.classList.add('done'),Math.max(0,1200-(performance.now()-T0)))}
+setTimeout(hideSplash,5000);
 let renderId=0;
 async function render(){
   const id=++renderId,grid=$('grid'),msg=$('msg');
@@ -315,7 +337,7 @@ async function render(){
   if(tab==='fav')list=favs;
   else{
     if(!lists[tab])grid.innerHTML=skeleton(12);
-    try{list=await load(tab)}catch(e){if(id!==renderId)return;grid.innerHTML='';msg.hidden=false;msg.textContent=t('loadErr');return}
+    try{list=await load(tab)}catch(e){if(id!==renderId)return;grid.innerHTML='';msg.hidden=false;msg.textContent=t('loadErr');hideSplash();return}
     if(id!==renderId)return;renderTabs();
   }
   renderChips(tab==='fav'?null:list);
@@ -324,7 +346,7 @@ async function render(){
   grid.classList.add('fade');
   requestAnimationFrame(()=>{
     if(id!==renderId)return;
-    grid.innerHTML='';shown=0;appendCards();grid.classList.remove('fade');
+    grid.innerHTML='';shown=0;appendCards();grid.classList.remove('fade');hideSplash();
     msg.hidden=view.length>0;
     if(!view.length)msg.textContent=tab==='fav'&&!q?t('noFav'):t('noMatch');
     if(APP&&!document.activeElement.closest('.grid,.tabs,.chips,.search,header'))focusFirst();

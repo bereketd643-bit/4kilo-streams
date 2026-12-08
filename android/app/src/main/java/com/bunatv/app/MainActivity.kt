@@ -6,10 +6,17 @@ import android.app.UiModeManager
 import android.content.res.Configuration
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.View
 import android.webkit.JavascriptInterface
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.TextView
 
 /** Shows the channel guide from GitHub Pages and hands playback to the native player. */
 class MainActivity : Activity() {
@@ -18,25 +25,78 @@ class MainActivity : Activity() {
     }
 
     private lateinit var web: WebView
+    private lateinit var splash: View
+    private val handler = Handler(Looper.getMainLooper())
+    private val startedAt = SystemClock.elapsedRealtime()
+    private var loadFailed = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        web = WebView(this).apply {
+        setContentView(R.layout.activity_main)
+        splash = findViewById(R.id.splash)
+        splash.setOnClickListener { if (loadFailed) retry() }
+        web = findViewById<WebView>(R.id.web).apply {
             setBackgroundColor(0xFF0B0D12.toInt())
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-            webViewClient = WebViewClient()
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String) {
+                    if (!loadFailed) hideSplash()
+                }
+
+                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                    if (request.isForMainFrame) showError()
+                }
+            }
             addJavascriptInterface(Bridge(), "Android")
         }
-        setContentView(web)
         web.isFocusable = true
         web.isFocusableInTouchMode = true
         web.requestFocus()
-        if (savedInstanceState != null) web.restoreState(savedInstanceState)
-        else web.loadUrl(GUIDE_URL)
+        if (savedInstanceState != null) {
+            web.restoreState(savedInstanceState)
+            splash.visibility = View.GONE
+        } else {
+            web.loadUrl(GUIDE_URL)
+        }
+    }
+
+    /** Keep the loading screen up for at least 1.5 s, then fade it out. */
+    private fun hideSplash() {
+        val wait = (1500 - (SystemClock.elapsedRealtime() - startedAt)).coerceAtLeast(0)
+        handler.postDelayed({
+            if (loadFailed || splash.visibility != View.VISIBLE) return@postDelayed
+            splash.animate().alpha(0f).setDuration(400).withEndAction {
+                splash.visibility = View.GONE
+                web.requestFocus()
+            }.start()
+        }, wait)
+    }
+
+    private fun showError() {
+        loadFailed = true
+        splash.animate().cancel()
+        splash.alpha = 1f
+        splash.visibility = View.VISIBLE
+        findViewById<View>(R.id.splashProgress).visibility = View.INVISIBLE
+        findViewById<TextView>(R.id.splashStatus).text =
+            "No internet connection.\nCheck your connection, then tap to try again."
+        splash.requestFocus()
+    }
+
+    private fun retry() {
+        loadFailed = false
+        findViewById<View>(R.id.splashProgress).visibility = View.VISIBLE
+        findViewById<TextView>(R.id.splashStatus).text = "Developed by Bereket Daniel"
+        web.reload()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -46,7 +106,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (web.canGoBack()) web.goBack() else super.onBackPressed()
+        if (!loadFailed && web.canGoBack()) web.goBack() else super.onBackPressed()
     }
 
     inner class Bridge {
