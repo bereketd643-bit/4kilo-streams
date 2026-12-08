@@ -10,3 +10,7 @@
 # For a stream that needs a referrer or user agent, add these lines before the link:
 # #EXTVLCOPT:http-referrer=https://example.com/
 # #EXTVLCOPT:http-user-agent=Mozilla/5.0
+
+# Found in public GitHub playlists and tested working on 2026-12-08
+#EXTINF:-1 tvg-id="NesihaTV.et",Nesiha TV (720p)
+https://str.cantechhub.com/nasihatv/index.m3u8

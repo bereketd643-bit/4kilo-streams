@@ -15,3 +15,5 @@ fork cbaldini/iptv
 #
 # Public playlist URLs:
 https://raw.githubusercontent.com/dmandache/my-iptv-playlist/master/tv.m3u
+https://raw.githubusercontent.com/0uand/iptv-mundial/HEAD/countries/et.m3u
+https://raw.githubusercontent.com/AshtonLG3/iptv-player/HEAD/playlists/english-africa-uk-us-verified.m3u

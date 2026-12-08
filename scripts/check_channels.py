@@ -75,12 +75,15 @@ QUALITY_RANK = {"2160p": 6, "1440p": 5, "1080p": 4, "720p": 3, "576p": 2, "480p"
 SKIP_URL = re.compile(r"youtube\.com|youtu\.be|twitch\.tv", re.I)
 # Links into private IPTV subscriptions (Xtream-style user/password paths): never used
 PRIVATE_URL = re.compile(r"/(live|movie|series)/[^/]+/[^/]+/\d+|get\.php|player_api|username=|password=|/play/[^/]+/[^/]+/\d", re.I)
-# Ethiopian channel names that may appear in other playlists without an id
-ET_NAMES = ["ebc", "etv", "etvnews", "etvzena", "etvmezinagna", "etvlanguages", "fanatv", "fana", "waltatv", "walta",
-            "amharatv", "addistv", "ahadutv", "artstv", "kanatv", "nahootv", "jtvethiopia", "ltvethiopia", "ashamtv",
-            "balagerutv", "esat", "omn", "oromiamedianetwork", "obn", "tigraitv", "dimtsiweyane", "eotctv", "mereja",
-            "merejatv", "nesihatv", "afrihealthtv", "ebstv", "ebs", "abbaytv", "enntv", "debubtv", "diretv", "harartv",
-            "afartv", "somaliregiontv", "sidamatv", "wolaitatv", "minbertv", "bisrattv", "zawyatv", "harimatv", "daewatv"]
+# Unmistakably Ethiopian TV names for playlists without ids. Short names shared with
+# foreign channels (Korean EBS, Indian ETV, Bosnian OBN, Omani OMN...) are left out on purpose.
+ET_NAMES = ["fanatv", "waltatv", "amharatv", "addistv", "ahadutv", "kanatv", "nahootv", "balagerutv", "ashamtv",
+            "ebctv", "etvzena", "etvmezinagna", "etvlanguages", "etventertainment", "merejatv", "nesihatv", "minbertv",
+            "dimtsiweyane", "tigraitv", "obngaammee", "oromiabroadcastingnetwork", "oromiamedianetwork", "ltvethiopia",
+            "jtvethiopia", "nbcethiopia", "esattv", "ebscinema", "ebsmusika", "addismedianetwork", "artstvethiopia",
+            "afrihealthtv", "eotctv", "abbaytv", "somaliregiontv", "wolaitatv", "bisrattv", "zawyatv", "harimatv", "daewatv"]
+# Radio stations and restreams of paid satellite services are not used
+NOT_TV = re.compile(r"radio|\bfm\b|raadiyoo|dstv|quran|qur'an|podcast", re.I)
 
 
 # ---------- fetching ----------
@@ -337,8 +340,7 @@ def main():
     sources.append((True, hist_items))
 
     # Other public playlists: only their Ethiopian channels
-    et_names = {norm(c["name"]) for c in channels.values() if c.get("country") == "ET"}
-    et_names |= {norm(n) for c in channels.values() if c.get("country") == "ET" for n in (c.get("alt_names") or [])}
+    et_names = {norm(c["name"]) for c in channels.values() if c.get("country") == "ET" and len(norm(c["name"])) >= 6}
     et_names |= set(ET_NAMES)
     for url in urls:
         try:
@@ -346,10 +348,16 @@ def main():
         except Exception as e:
             print(f"Could not read {url}: {e}")
             continue
-        picked = [it for it in items
-                  if it["tvg"].split("@")[0].lower().endswith(".et") or "ethiop" in it["group"].lower()
-                  or norm(it["name"]) in et_names
-                  or any(norm(it["name"]).startswith(n) for n in et_names if len(n) >= 6)]
+        picked = []
+        for it in items:
+            if NOT_TV.search(it["name"]) or NOT_TV.search(it["group"]):
+                continue
+            # "AF: Nahoo TV", "ETH★ETV Entertainment" -> the channel name
+            it["name"] = re.sub(r"^[A-Za-z]{2,3}\s*[:|\u2605\u2665]\s*", "", it["name"]).strip()
+            n = norm(it["name"])
+            if (it["tvg"].split("@")[0].lower().endswith(".et") or "ethiop" in (it["group"] + it["name"]).lower()
+                    or n in et_names or any(n.startswith(x) for x in et_names)):
+                picked.append(it)
         print(f"{url}: {len(picked)} Ethiopian of {len(items)}")
         sources.append((True, picked))
 
